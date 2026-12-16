@@ -1,5 +1,5 @@
 name: mempalace-mcp
-version: 0.2.0
+version: 0.2.1
 description: "MemPalace memory provider over MCP — recall and persist against a remote mempalace MCP server (HTTP or stdio) instead of importing mempalace locally."
 author: freedom-kode
 kind: exclusive

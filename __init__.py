@@ -134,19 +134,33 @@ def _resolve_write_mode(settings: Dict[str, Any]) -> str:
     return mode if mode in {"off", "memory_only", "turns"} else "off"
 
 
-def load_settings() -> Dict[str, Any]:
-    """``plugins.entries.mempalace-mcp.settings`` over DEFAULTS, then env overrides."""
-    settings = dict(DEFAULTS)
-    try:
-        from hermes_cli.config import load_config
-        from hermes_cli.plugins_state import _plugin_settings_entry
+def load_settings(ctx: Any = None) -> Dict[str, Any]:
+    """``plugins.entries.mempalace-mcp.settings`` over DEFAULTS, then env overrides.
 
-        entry = _plugin_settings_entry(load_config() or {}, PLUGIN_ID) or {}
-        stored = entry.get("settings")
-        if isinstance(stored, dict):
-            settings.update({k: v for k, v in stored.items() if v is not None})
-    except Exception as exc:  # config unreadable must not cost the provider
-        logger.debug("mempalace-mcp: config read failed (%s); using defaults", exc)
+    Reads through the documented plugin API (``ctx.get_config``) when a context is available, and
+    otherwise walks config.yaml's public ``plugins.entries.<id>.settings`` path. No private core
+    helper is imported (catalog rule 9: public surfaces only).
+    """
+    settings = dict(DEFAULTS)
+    if ctx is not None:
+        try:
+            for key, default in DEFAULTS.items():
+                value = ctx.get_config(key, default)
+                if value is not None:
+                    settings[key] = value
+        except Exception as exc:  # config unreadable must not cost the provider
+            logger.debug("mempalace-mcp: ctx.get_config failed (%s); using defaults", exc)
+    else:
+        try:
+            from hermes_cli.config import load_config
+
+            cfg = load_config() or {}
+            entry = (((cfg.get("plugins") or {}).get("entries") or {}).get(PLUGIN_ID) or {})
+            stored = entry.get("settings") if isinstance(entry, dict) else None
+            if isinstance(stored, dict):
+                settings.update({k: v for k, v in stored.items() if v is not None})
+        except Exception as exc:  # config unreadable must not cost the provider
+            logger.debug("mempalace-mcp: config read failed (%s); using defaults", exc)
     for key, env in _ENV_OVERRIDES.items():
         raw = os.environ.get(env)
         if raw is None or raw == "":
@@ -228,9 +242,10 @@ _TOOL_MAP = {
 class MempalaceMcpProvider(MemoryProvider):
     """Memory provider backed by a remote mempalace MCP server."""
 
-    def __init__(self, call_mcp=None, settings: Optional[Dict[str, Any]] = None):
+    def __init__(self, call_mcp=None, settings: Optional[Dict[str, Any]] = None, ctx: Any = None):
         self._call_mcp = call_mcp
-        self._settings = settings if isinstance(settings, dict) else load_settings()
+        self._ctx = ctx
+        self._settings = settings if isinstance(settings, dict) else load_settings(ctx)
         self._session_id = ""
         self._turns: Dict[str, int] = {}
         self._active = True
@@ -540,25 +555,35 @@ class MempalaceMcpProvider(MemoryProvider):
         ]
 
     def save_config(self, values: Dict[str, Any], hermes_home: str) -> None:
-        from hermes_cli.plugins_state import save_plugin_setting
-
+        """Write non-secret setup values through the documented plugin API (``ctx.set_config``)."""
+        if self._ctx is None or not hasattr(self._ctx, "set_config"):
+            raise RuntimeError(
+                "mempalace-mcp: no plugin context to write settings through; "
+                "set them with `hermes config set plugins.entries.mempalace-mcp.settings.<key> <value>`"
+            )
         for key, value in (values or {}).items():
             if key in DEFAULTS and value is not None:
-                save_plugin_setting(PLUGIN_ID, ("settings", key), value)
+                self._ctx.set_config(key, value)
 
 
 def register(ctx) -> None:
-    """Build the MCP bridge from the provider collector's real PluginContext."""
-    call_mcp = None
+    """Build the MCP bridge from the provider collector's real PluginContext.
+
+    ``ctx`` here is the memory-provider collector, which forwards only ``register_*`` names, so the
+    documented plugin API (``call_mcp`` / ``get_config`` / ``set_config``) is taken from
+    ``ctx._plugin_context()``.
+    """
+    real_ctx = None
     context_factory = getattr(ctx, "_plugin_context", None)
     if callable(context_factory):
         try:
-            call_mcp = context_factory().call_mcp
+            real_ctx = context_factory()
         except Exception as exc:
-            logger.warning("mempalace-mcp: could not obtain the MCP bridge: %s", exc)
-    else:  # older core: the collector had no PluginContext backdoor
+            logger.warning("mempalace-mcp: could not obtain the plugin context: %s", exc)
+    call_mcp = getattr(real_ctx, "call_mcp", None)
+    if call_mcp is None:
         logger.warning(
-            "mempalace-mcp: this Hermes build exposes no ctx._plugin_context(); "
+            "mempalace-mcp: this Hermes build exposes no plugin context with call_mcp(); "
             "MCP calls are unavailable, so the provider will stay inert"
         )
-    ctx.register_memory_provider(MempalaceMcpProvider(call_mcp=call_mcp))
+    ctx.register_memory_provider(MempalaceMcpProvider(call_mcp=call_mcp, ctx=real_ctx))

@@ -159,6 +159,10 @@ Everything else stays reachable by registering the server directly (`hermes mcp 
 
 ## Security notes
 
+- **Requires in-process plugin isolation** (`plugins.isolation: in_process`, the default). The plugin host
+  (`plugins.isolation: host`) exposes no `call_mcp` to plugins, so under it the provider loads but stays
+  inert — it logs one warning at startup and `unavailable_reason()` says the same.
+
 - **The provider never opens its own MCP connection.** It borrows `ctx._plugin_context().call_mcp`, i.e. the
   gateway's native MCP client — same trust gates, circuit breaker and reconnect logic — and it is
   **default-deny** until the server is named in `plugins.entries.mempalace-mcp.mcp_allowlist`.
