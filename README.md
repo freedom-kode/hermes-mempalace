@@ -18,14 +18,14 @@ Hermes agent ──(MemoryProvider ABC)── mempalace-mcp ──(ctx._plugin_c
 ## Install
 
 ```bash
-hermes plugins install <owner>/<repo>          # e.g. hermes plugins install jack/mempalace-mcp-hermes
+hermes plugins install <owner>/<repo>          # e.g. hermes plugins install freedom-kode/mempalace-mcp-hermes
 ```
 
 Then point it at your palace:
 
 ```bash
 # 1. register the mempalace MCP server (prompts for the Bearer token, stores it in ~/.hermes/.env)
-hermes mcp add mempalace --url http://10.10.10.250:8765/mcp --auth header
+hermes mcp add mempalace --url http://palace-host:8765/mcp --auth header
 
 # 2. grant the provider permission to call that server (default is deny-all)
 hermes config set plugins.entries.mempalace-mcp.mcp_allowlist '["mempalace"]'
