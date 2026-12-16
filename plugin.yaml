@@ -1,0 +1,15 @@
+name: mempalace-mcp
+version: 0.2.0
+description: "MemPalace memory provider over MCP — recall and persist against a remote mempalace MCP server (HTTP or stdio) instead of importing mempalace locally."
+author: Jack (pve92)
+kind: exclusive
+license: MIT
+tags: [memory, memory-provider, mcp, mempalace, hermes-agent]
+requires_hermes: ">=1.0"
+optional_env:
+  - MCP_MEMPALACE_API_KEY
+provides_tools:
+  - palace_search
+  - palace_add_drawer
+  - palace_status
+  - palace_kg_query
