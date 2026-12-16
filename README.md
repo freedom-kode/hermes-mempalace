@@ -1,5 +1,8 @@
 # mempalace-mcp — MemPalace as a Hermes memory provider, over MCP
 
+> Repository: `hermes-mempalace` · plugin / provider id: **`mempalace-mcp`**
+> (the id is what `memory.provider` and `plugins.entries.*` use, so it never changes with the repo name)
+
 A lightweight [Hermes Agent](https://hermes-agent.nousresearch.com/docs) memory provider that recalls from
 and writes to a **MemPalace** server over **MCP** — HTTP or stdio — instead of importing `mempalace` as a
 Python module.
@@ -18,7 +21,7 @@ Hermes agent ──(MemoryProvider ABC)── mempalace-mcp ──(ctx._plugin_c
 ## Install
 
 ```bash
-hermes plugins install <owner>/<repo>          # e.g. hermes plugins install freedom-kode/mempalace-mcp-hermes
+hermes plugins install <owner>/<repo>          # e.g. hermes plugins install freedom-kode/hermes-mempalace
 ```
 
 Then point it at your palace:
