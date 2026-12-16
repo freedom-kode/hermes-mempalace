@@ -24,6 +24,15 @@ Hermes agent ──(MemoryProvider ABC)── mempalace-mcp ──(ctx._plugin_c
 hermes plugins install <owner>/<repo>          # e.g. hermes plugins install freedom-kode/hermes-mempalace
 ```
 
+`owner/repo` shorthand resolves to **github.com**. For a self-hosted Gitea / GitLab / Forgejo, pass the
+full clone URL instead — the shorthand has no host component:
+
+```bash
+hermes plugins install https://git.example.lan/<owner>/hermes-mempalace.git
+# private server? give git credentials the way that server wants them (token in URL, ssh key, or a
+# credential helper); `hermes plugins install` shells out to plain `git clone`.
+```
+
 Then point it at your palace:
 
 ```bash
