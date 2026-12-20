@@ -106,8 +106,10 @@ DEFAULTS: Dict[str, Any] = {
     "tool_timeout": 60.0,
     "write_enabled": False,
     # off | memory_only | turns. memory_only mirrors built-in MEMORY.md/USER.md edits only —
-    # the high-value, low-volume write — and never files per-turn conversation.
-    "write_mode": "off",
+    # the high-value, low-volume write — and never files per-turn conversation. Empty means
+    # "never chosen", so an explicit off stays authoritative over the legacy write_enabled
+    # boolean (which can only ever mean turns).
+    "write_mode": "",
     "write_max_chars": 4000,
 }
 
@@ -127,11 +129,16 @@ def _truthy(value: Any) -> bool:
 
 
 def _resolve_write_mode(settings: Dict[str, Any]) -> str:
-    """off | memory_only | turns; the legacy boolean ``write_enabled`` still means ``turns``."""
-    mode = str(settings.get("write_mode") or "off").strip().lower().replace("-", "_")
-    if _truthy(settings.get("write_enabled")) and mode == "off":
-        mode = "turns"
-    return mode if mode in {"off", "memory_only", "turns"} else "off"
+    """off | memory_only | turns.
+
+    An explicit ``write_mode`` always wins — including ``off``, so the legacy boolean
+    ``write_enabled`` can never re-enable writes the user switched off. That flag only means
+    ``turns`` when ``write_mode`` was never chosen at all.
+    """
+    mode = str(settings.get("write_mode") or "").strip().lower().replace("-", "_")
+    if mode in {"off", "memory_only", "turns"}:
+        return mode
+    return "turns" if _truthy(settings.get("write_enabled")) else "off"
 
 
 def load_settings(ctx: Any = None) -> Dict[str, Any]:
@@ -166,6 +173,10 @@ def load_settings(ctx: Any = None) -> Dict[str, Any]:
         if raw is None or raw == "":
             continue
         settings[key] = _truthy(raw) if key == "write_enabled" else raw
+    # Recall is scoped to the same wing as writes unless the user names another one: an empty
+    # prefetch_wing searched every wing, which the catalog entry does not claim.
+    if not str(settings.get("prefetch_wing") or "").strip():
+        settings["prefetch_wing"] = str(settings.get("wing") or DEFAULT_SERVER)
     mode = _resolve_write_mode(settings)
     settings["write_mode"] = mode
     try:
@@ -566,24 +577,36 @@ class MempalaceMcpProvider(MemoryProvider):
                 self._ctx.set_config(key, value)
 
 
-def register(ctx) -> None:
-    """Build the MCP bridge from the provider collector's real PluginContext.
+def _resolve_mcp_caller(ctx):
+    """Return ``(call_mcp, config_ctx)`` from whatever the plugin API exposes today.
 
-    ``ctx`` here is the memory-provider collector, which forwards only ``register_*`` names, so the
-    documented plugin API (``call_mcp`` / ``get_config`` / ``set_config``) is taken from
-    ``ctx._plugin_context()``.
+    The documented surface is ``ctx.call_mcp`` / ``ctx.get_config`` / ``ctx.set_config``. A
+    memory-provider collector forwards only ``register_*`` calls, so ``call_mcp`` is looked up on
+    the ``PluginContext`` the collector wraps whenever it is not exposed directly. Both paths go
+    through the same capability gate (``mcp_allowlist``) and the same native MCP client; keeping
+    the lookup in one place means a Hermes build that exposes ``call_mcp`` on the collector needs
+    no change here.
     """
-    real_ctx = None
+    direct = getattr(ctx, "call_mcp", None)
+    if callable(direct):
+        return direct, ctx
     context_factory = getattr(ctx, "_plugin_context", None)
-    if callable(context_factory):
-        try:
-            real_ctx = context_factory()
-        except Exception as exc:
-            logger.warning("mempalace-mcp: could not obtain the plugin context: %s", exc)
-    call_mcp = getattr(real_ctx, "call_mcp", None)
+    if not callable(context_factory):
+        return None, ctx
+    try:
+        real_ctx = context_factory()
+    except Exception as exc:
+        logger.warning("mempalace-mcp: could not obtain the plugin context: %s", exc)
+        return None, ctx
+    return getattr(real_ctx, "call_mcp", None), real_ctx
+
+
+def register(ctx) -> None:
+    """Register the provider, wiring MCP calls through the plugin API."""
+    call_mcp, config_ctx = _resolve_mcp_caller(ctx)
     if call_mcp is None:
         logger.warning(
             "mempalace-mcp: this Hermes build exposes no plugin context with call_mcp(); "
             "MCP calls are unavailable, so the provider will stay inert"
         )
-    ctx.register_memory_provider(MempalaceMcpProvider(call_mcp=call_mcp, ctx=real_ctx))
+    ctx.register_memory_provider(MempalaceMcpProvider(call_mcp=call_mcp, ctx=config_ctx))

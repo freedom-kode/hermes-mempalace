@@ -191,6 +191,60 @@ def test_legacy_write_enabled_means_turns():
     assert mod._resolve_write_mode({"write_mode": "bogus"}) == "off"
 
 
+def test_explicit_off_beats_legacy_write_enabled():
+    settings = dict(mod.DEFAULTS)
+    settings["write_enabled"] = True
+    settings["write_mode"] = "off"
+    assert mod._resolve_write_mode(settings) == "off"
+
+
+class FakeCtx:
+    """Stands in for the plugin API: ``ctx.get_config(key, default)``."""
+
+    def __init__(self, values):
+        self.values = values
+
+    def get_config(self, key, default=None):
+        return self.values.get(key, default)
+
+
+def test_recall_defaults_to_the_write_wing():
+    settings = mod.load_settings(FakeCtx({"wing": "pve92"}))
+    assert settings["prefetch_wing"] == "pve92"
+
+
+def test_recall_keeps_an_explicit_prefetch_wing():
+    settings = mod.load_settings(FakeCtx({"wing": "pve92", "prefetch_wing": "general"}))
+    assert settings["prefetch_wing"] == "general"
+
+
+def test_mcp_caller_prefers_the_documented_ctx_call_mcp():
+    class Direct:
+        def call_mcp(self, *args, **kwargs):
+            return {"ok": True}
+
+        def _plugin_context(self):  # must not be needed when call_mcp is exposed
+            raise AssertionError("private collector field used unnecessarily")
+
+    fn, ctx = mod._resolve_mcp_caller(Direct())
+    assert callable(fn)
+    assert isinstance(ctx, Direct)
+
+
+def test_mcp_caller_falls_back_to_the_wrapped_context():
+    class Real:
+        def call_mcp(self, *args, **kwargs):
+            return {"ok": True}
+
+    class Collector:
+        def _plugin_context(self):
+            return Real()
+
+    fn, ctx = mod._resolve_mcp_caller(Collector())
+    assert callable(fn)
+    assert isinstance(ctx, Real)
+
+
 def test_cron_context_is_inert():
     p = mod.MempalaceMcpProvider(call_mcp=FakeBridge(), settings=dict(mod.DEFAULTS))
     p.initialize("cron", agent_context="cron", platform="cron")

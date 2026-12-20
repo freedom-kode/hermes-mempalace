@@ -13,7 +13,7 @@ somewhere else** (a container on a NAS, a shared brain, another host), so the on
 is MCP.
 
 ```
-Hermes agent ──(MemoryProvider ABC)── mempalace-mcp ──(ctx._plugin_context().call_mcp)── mempalace MCP server
+Hermes agent ──(MemoryProvider ABC)── mempalace-mcp ──(ctx.call_mcp)── mempalace MCP server
 ```
 
 ---
@@ -83,7 +83,7 @@ Env overrides exist for the essentials: `MEMPALACE_MCP_SERVER`, `MEMPALACE_MCP_W
 | `room` | `conversations` | room for conversation writes (`turns` mode) |
 | `prefetch_limit` | `3` | drawers injected per turn |
 | `prefetch_max_distance` | `0.0` | cosine cutoff, `0` = off (lower = stricter) |
-| `prefetch_wing` | `""` | restrict recall to one wing (see **Wing coherence** below) |
+| `prefetch_wing` | same as `wing` | restrict recall to one wing; unset means "follow `wing`" (see **Wing coherence** below) |
 | `first_turn_sync` | `true` | allow a bounded synchronous search when no cached recall exists |
 | `first_turn_timeout` | `2.5` | seconds for that synchronous search |
 | `queue_prefetch_timeout` | `15` | seconds for the background search |
@@ -163,11 +163,13 @@ Everything else stays reachable by registering the server directly (`hermes mcp 
   (`plugins.isolation: host`) exposes no `call_mcp` to plugins, so under it the provider loads but stays
   inert — it logs one warning at startup and `unavailable_reason()` says the same.
 
-- **The provider never opens its own MCP connection.** It borrows `ctx._plugin_context().call_mcp`, i.e. the
-  gateway's native MCP client — same trust gates, circuit breaker and reconnect logic — and it is
-  **default-deny** until the server is named in `plugins.entries.mempalace-mcp.mcp_allowlist`.
-- Memory providers do **not** receive `ctx.call_mcp` directly (`_ProviderCollector.__getattr__` only
-  forwards `register_*` attributes), which is why the bridge is taken from `ctx._plugin_context()`.
+- **The provider never opens its own MCP connection.** It calls `ctx.call_mcp`, the gateway's native MCP
+  client — same trust gates, circuit breaker and reconnect logic — and it is **default-deny** until the
+  server is named in `plugins.entries.mempalace-mcp.mcp_allowlist`.
+- A memory provider's registration context forwards only `register_*` calls, so `ctx.call_mcp` is tried
+  first and, when it is absent, taken from the `PluginContext` that context wraps
+  (`_resolve_mcp_caller`). Both routes reach the same gated client; a build that exposes `call_mcp` on
+  the collector needs no change here.
 - The Bearer token lives in `~/.hermes/.env` as `MCP_MEMPALACE_API_KEY`; `config.yaml` only stores the
   `Authorization: Bearer ${MCP_MEMPALACE_API_KEY}` template.
 - Cron / `flush` contexts are inert: no recall, no writes (`agent_context in {"cron","flush"}`).
